@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "jira-confluence": {
+      "command": "C:\\DEV\\Jira Confluence MCP\\.venv\\Scripts\\python.exe",
+      "args": ["-m", "jira_confluence_mcp.server"],
+      "env": {
+        "PYTHONPATH": "C:\\DEV\\Jira Confluence MCP\\src"
+      }
+    }
+  }
+}
