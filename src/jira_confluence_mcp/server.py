@@ -14,7 +14,7 @@ from mcp.server import MCPServer
 
 from .atlassian import AtlassianClient, AtlassianError
 from .config import ConfigError, Settings, get_settings
-from . import reports
+from . import dashboard, reports
 
 log = logging.getLogger("jira_confluence_mcp")
 
@@ -318,6 +318,84 @@ async def get_refinement_readiness_report(
         report["page"] = await _publish(
             report,
             title=page_title or f"Refinement readiness — {report['scope']}",
+            space_key=space_key,
+            parent_id=parent_page_id,
+        )
+    return _finalize(report, include_confluence_storage)
+
+
+# --------------------------------------------------------------------------
+# 4. Sprint health / quiet work (also powers the dashboard)
+# --------------------------------------------------------------------------
+
+
+@server.tool(
+    description=(
+        "One-call overview of a sprint: totals, completion vs elapsed time, "
+        "status and assignee breakdown, and a daily burndown reconstructed "
+        "from the changelog. This is what the dashboard overview screen uses."
+    )
+)
+async def get_sprint_health(
+    sprint_id: int,
+    table_style: str = "plain",
+    include_issues: bool = False,
+    publish: bool = False,
+    page_title: str | None = None,
+    space_key: str | None = None,
+    parent_page_id: str | None = None,
+    include_confluence_storage: bool = False,
+) -> dict[str, Any]:
+    report = await dashboard.sprint_health(
+        _get_client(), sprint_id, table_style=table_style
+    )
+    if publish:
+        report["page"] = await _publish(
+            report,
+            title=page_title or f"Sprint health — {report['sprint']['name']}",
+            space_key=space_key,
+            parent_id=parent_page_id,
+        )
+    if not include_issues:
+        report.pop("issues", None)
+    return _finalize(report, include_confluence_storage)
+
+
+@server.tool(
+    description=(
+        "Work that has gone quiet: active issues with no comment (and no "
+        "status change) for more than quiet_days. Because the team logs "
+        "daily progress as comments on the story, this surfaces developers "
+        "who have stopped posting updates before the weekly review."
+    )
+)
+async def get_stale_issues(
+    sprint_id: int | None = None,
+    project_key: str | None = None,
+    quiet_days: float = 1.0,
+    only_in_progress: bool = True,
+    limit: int = 100,
+    table_style: str = "plain",
+    publish: bool = False,
+    page_title: str | None = None,
+    space_key: str | None = None,
+    parent_page_id: str | None = None,
+    include_confluence_storage: bool = False,
+) -> dict[str, Any]:
+    client = _get_client()
+    report = await dashboard.stale_issues_report(
+        client,
+        sprint_id=sprint_id,
+        project_key=project_key or (None if sprint_id else client.settings.default_project_key),
+        quiet_days=quiet_days,
+        only_in_progress=only_in_progress,
+        limit=limit,
+        table_style=table_style,
+    )
+    if publish:
+        report["page"] = await _publish(
+            report,
+            title=page_title or f"Quiet work — {report['scope']}",
             space_key=space_key,
             parent_id=parent_page_id,
         )

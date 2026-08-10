@@ -1,16 +1,45 @@
-# Jira / Confluence Team Lead MCP
+# Jira / Confluence Team Lead
 
-An MCP server that answers three questions for a team lead, and can publish
-the answer to Confluence:
+An MCP server **and** an Angular dashboard that answer the questions a team
+lead actually has, and can publish the answer to Confluence:
 
-1. **What's in this sprint, and what still needs refinement?**
+1. **What's in this sprint, and is it going to land?**
 2. **How did each developer do over the last few sprints?** (real
    changelog-derived cycle/lead time, not a guess from current status)
 3. **What's not ready for the next refinement session, and who should be in
    the room?**
+4. **Who has gone quiet?** — active work with no comment for over a day.
 
 Built and tested against a personal Atlassian Cloud site first; the target
 corporate instance is a `.env` change, not a code change.
+
+## Layout
+
+```
+src/jira_confluence_mcp/   the report engine (metrics, rendering, Atlassian client)
+  server.py                MCP server        — stdio, for Claude
+  api.py                   HTTP API          — for the dashboard
+frontend/                  Angular dashboard
+scripts/demo_server.py     run the dashboard on synthetic data, no Jira needed
+```
+
+The MCP tools and the dashboard call the *same* report builders, so a number
+shown in the UI and a number quoted in chat can't drift apart.
+
+## See it working without Jira
+
+Two terminals, no credentials required:
+
+```bash
+.venv\Scripts\python.exe scripts\demo_server.py
+```
+
+```bash
+cd frontend && npm start
+```
+
+Then open <http://localhost:4200>. The data is invented, but it flows through
+the real changelog parsing and metric code.
 
 ## Setup
 
@@ -33,6 +62,39 @@ First call should always be `check_connection` — it verifies both products,
 prints the resolved defaults, and tells you which custom field it picked for
 story points.
 
+## The dashboard
+
+```bash
+.venv\Scripts\python.exe -m jira_confluence_mcp.api
+```
+
+```bash
+cd frontend && npm start
+```
+
+The dev server proxies `/api` to the backend on port 8000, so there's no CORS
+to configure. Four screens:
+
+- **Overview** — completion against time elapsed, points, at-risk count, a
+  changelog-derived burndown, load per person, and a filterable issue table.
+- **Developers** — the multi-sprint table, one row per developer per sprint.
+  Sort any column, filter by developer or sprint, export to CSV. This is the
+  thing Confluence's static tables can't do.
+- **Refinement** — what's not ready, why, and a copyable attendee list.
+- **Quiet work** — active issues with no recent comment, per person.
+
+Every screen has a **Publish to Confluence** button that writes the same
+report as the MCP tool would. The browser sends the report *kind*, never
+markup — the server regenerates the storage format itself, so the API can't
+be used to inject arbitrary content into a Confluence page.
+
+Reports are cached for 120 s so the dashboard doesn't hammer Jira; each page's
+Refresh button bypasses the cache.
+
+> **Node version:** the CLI is pinned to Angular 21 because Angular 22 needs
+> Node ≥ 22.22.3 and this machine has 22.17.0. Upgrade Node first if you want
+> to move to 22.
+
 ## Tools
 
 | Tool | What it does |
@@ -42,6 +104,8 @@ story points.
 | `get_sprint_issues` | Issues in a sprint, filterable by status name or status category. Key, summary, assignee, story points, status. |
 | `get_developer_sprint_history` | 2–5 sprint rollup per developer: completed, carried over, avg time in progress, cycle time, lead time. |
 | `get_refinement_readiness_report` | Stories missing an estimate or DOR/DOD labels, plus a suggested attendee list. |
+| `get_sprint_health` | One-call sprint overview: totals, breakdowns, burndown. Powers the Overview screen. |
+| `get_stale_issues` | Active work with no comment for over N days — who's gone quiet. |
 | `publish_confluence_page` | Create or overwrite a page from storage-format XHTML. |
 | `check_confluence_capabilities` | Cloud vs Data Center, and whether the Table Filter app is available. |
 
@@ -58,7 +122,8 @@ before the numbers get used in a retro.
 - **Completed** — the issue was in a *Done-category* status at sprint close
   (`completeDate`, else `endDate`, else now for an active sprint). Judged at
   sprint close, so an issue finished the week after the sprint ended counts as
-  carried over *for that sprint*.
+  carried over *for that sprint*. Never evaluated past *now*, so an active
+  sprint is measured against today rather than its future end date.
 - **Carried over** — everything in the sprint that was not completed.
 - **Re-opened work** — an issue that was Done and moved back out is not
   completed. Closed → re-opened → closed again reports the *final* close.
@@ -111,14 +176,23 @@ Only `.env` changes:
 .venv\Scripts\python.exe -m pytest -q
 ```
 
-52 tests, no instance required — HTTP is mocked with `respx`, and the metric
-logic is tested as pure functions over changelog fixtures.
+```bash
+cd frontend && npm test
+```
+
+80 Python tests and 20 Angular tests, no Atlassian instance required — HTTP is
+mocked with `respx`, and the metric logic is tested as pure functions over
+changelog fixtures.
 
 ## Not built yet
 
-- `get_story_comment_summary` — per-developer comment timeline within a story.
-  Deliberately deferred; decide whether it merges into the developer history or
-  stays standalone once the first three tools have been used for a few sprints.
-- Alerting on stories with no comment for >1 day.
-- Postgres sync + front end. The `rows` payloads are already shaped for a
-  table-per-report load, so that phase doesn't need the reports rewritten.
+- `get_story_comment_summary` — a full per-developer comment timeline within a
+  story. `get_stale_issues` covers the "who has gone quiet" half of it; decide
+  whether the rest is worth having after a few sprints of real use.
+- Push alerting (Slack/Teams) for quiet stories. The detection exists; only the
+  delivery channel is missing.
+- Postgres sync. Today the dashboard reads Jira live behind a 120 s cache, which
+  is fine at team scale. The `rows` payloads are already shaped for a
+  table-per-report load if history or cross-team rollups are wanted later.
+- Auth on the API. It binds to localhost and assumes whoever reaches it is you.
+  Anything beyond your own machine needs real authentication in front of it.

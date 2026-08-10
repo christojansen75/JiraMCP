@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from conftest import category_of, dt, history, issue
 
@@ -161,6 +161,43 @@ def test_sprint_window_prefers_complete_then_end_then_now():
     )
     now = datetime.now(timezone.utc)
     assert (sprint_window({}, now=now) - now).total_seconds() == 0
+
+
+def test_sprint_window_never_runs_past_now_for_an_active_sprint():
+    """An active sprint ends in the future; metrics must stop at today."""
+    now = datetime.now(timezone.utc)
+    future_end = (now + timedelta(days=8)).strftime("%Y-%m-%dT%H:%M:%S.000+0000")
+    assert sprint_window({"endDate": future_end}, now=now) == now
+
+
+def test_in_progress_time_for_an_active_sprint_stops_at_today():
+    now = datetime.now(timezone.utc)
+    started = now - timedelta(days=3)
+    sprint = {
+        "startDate": (now - timedelta(days=6)).strftime("%Y-%m-%dT%H:%M:%S.000+0000"),
+        "endDate": (now + timedelta(days=8)).strftime("%Y-%m-%dT%H:%M:%S.000+0000"),
+    }
+    metrics = issue_metrics(
+        issue(
+            "SCRUM-1",
+            status="In Progress",
+            created=(now - timedelta(days=6)).strftime("%Y-%m-%dT%H:%M:%S.000+0000"),
+        ),
+        as_of=sprint_window(sprint, now=now),
+        category_of=category_of,
+        story_points_field="customfield_10016",
+        browse_base="https://x",
+        histories=[
+            history(
+                started.strftime("%Y-%m-%dT%H:%M:%S.000+0000"),
+                "status",
+                "To Do",
+                "In Progress",
+            )
+        ],
+    )
+    # ~72 hours, not the 264 you would get by measuring to the sprint end.
+    assert 71 <= (metrics.in_progress_hours or 0) <= 73
 
 
 def test_rollup_groups_by_developer_and_sprint():

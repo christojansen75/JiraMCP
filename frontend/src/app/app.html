@@ -1,0 +1,75 @@
+<header class="topbar">
+  <div class="brand">
+    <span class="mark" aria-hidden="true"></span>
+    <span class="name">Team Lead</span>
+  </div>
+
+  <nav>
+    <a routerLink="/overview" routerLinkActive="active">Overview</a>
+    <a routerLink="/developers" routerLinkActive="active">Developers</a>
+    <a routerLink="/refinement" routerLinkActive="active">Refinement</a>
+    <a routerLink="/quiet" routerLinkActive="active">Quiet work</a>
+    <a routerLink="/settings" routerLinkActive="active">Connection</a>
+  </nav>
+
+  <div class="pickers">
+    @if (state.boards().length > 1) {
+      <label class="picker">
+        <span class="sr-only">Board</span>
+        <select
+          [value]="state.boardId() ?? ''"
+          (change)="onBoardChange($any($event.target).value)"
+        >
+          @for (board of state.boards(); track board.id) {
+            <option [value]="board.id">{{ board.name }}</option>
+          }
+        </select>
+      </label>
+    }
+
+    <label class="picker">
+      <span class="sr-only">Sprint</span>
+      <select
+        [value]="state.sprintId() ?? ''"
+        [disabled]="!state.sprints().length"
+        (change)="onSprintChange($any($event.target).value)"
+      >
+        @if (!state.sprints().length) {
+          <option value="">No sprints</option>
+        }
+        @for (sprint of state.sprints(); track sprint.id) {
+          <option [value]="sprint.id">
+            {{ sprint.name }}@if (sprint.state === 'active') { · active }
+          </option>
+        }
+      </select>
+    </label>
+
+    <button
+      type="button"
+      class="theme"
+      (click)="cycleTheme()"
+      [title]="'Theme: ' + themeLabel()"
+    >
+      {{ themeLabel() }}
+    </button>
+
+    <span
+      class="dot"
+      [class.ok]="state.connected()"
+      [class.bad]="!state.connected()"
+      [title]="state.connected() ? 'Connected to Jira' : (state.healthError() ?? 'Not connected')"
+    ></span>
+  </div>
+</header>
+
+@if (state.healthError(); as message) {
+  <div class="banner" role="alert">
+    <strong>Not connected.</strong>
+    {{ message }}
+  </div>
+}
+
+<main>
+  <router-outlet />
+</main>

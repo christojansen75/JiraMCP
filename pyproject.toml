@@ -10,14 +10,22 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+# HTTP API that backs the Angular dashboard. Not needed to run the MCP server.
+api = [
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.30",
+]
 dev = [
     "pytest>=8.0",
     "pytest-asyncio>=0.24",
     "respx>=0.21",
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.30",
 ]
 
 [project.scripts]
 jira-confluence-mcp = "jira_confluence_mcp.server:main"
+jira-confluence-api = "jira_confluence_mcp.api:main"
 
 [build-system]
 requires = ["setuptools>=68"]

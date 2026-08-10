@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from statistics import mean
 from typing import Any, Callable, Iterable, Sequence
 
@@ -147,6 +147,58 @@ def seconds_in_category(
     return sum(i.overlap_seconds(until) for i in timeline if i.category == category)
 
 
+def burndown(
+    entries: Sequence[tuple[Sequence[StatusInterval], float | None]],
+    start: datetime,
+    end: datetime,
+    now: datetime | None = None,
+) -> list[dict[str, Any]]:
+    """Daily remaining issues/points across a sprint, from status timelines.
+
+    An issue counts as remaining on a given day if it existed by then and was
+    not in a Done-category status. Issues created mid-sprint appear on the day
+    they were created, so unplanned work shows up as the line going *up*.
+
+    Caveat: this walks the issues currently in the sprint. Issues moved out of
+    the sprint entirely are not reconstructed, so a sprint that was heavily
+    re-scoped will read optimistically.
+    """
+    now = now or datetime.now(timezone.utc)
+    horizon = min(end, now)
+    if horizon < start:
+        return []
+
+    total_points = sum(points or 0.0 for _, points in entries)
+    days = max(1, round((end - start).total_seconds() / 86400))
+
+    points_series: list[dict[str, Any]] = []
+    moment = start
+    index = 0
+    while True:
+        remaining_issues = 0
+        remaining_points = 0.0
+        for timeline, points in entries:
+            current = status_at(timeline, moment)
+            if current is None or current.category == DONE:
+                continue
+            remaining_issues += 1
+            remaining_points += points or 0.0
+        elapsed = index / days if days else 1.0
+        points_series.append(
+            {
+                "date": moment.date().isoformat(),
+                "remaining_issues": remaining_issues,
+                "remaining_points": round(remaining_points, 2),
+                "ideal_points": round(max(0.0, total_points * (1 - elapsed)), 2),
+            }
+        )
+        if moment >= horizon:
+            break
+        index += 1
+        moment = min(start + timedelta(days=index), horizon)
+    return points_series
+
+
 # --------------------------------------------------------------------------
 # Issue-level rollup
 # --------------------------------------------------------------------------
@@ -190,12 +242,17 @@ class IssueMetrics:
 
 
 def sprint_window(sprint: dict[str, Any], now: datetime | None = None) -> datetime:
-    """The moment a sprint is judged at: completion, else end, else now."""
+    """The moment a sprint is judged at: completion, else end, else now.
+
+    Never later than *now*: an active sprint's ``endDate`` is in the future,
+    and measuring "time in progress" up to a date that hasn't happened yet
+    would report more elapsed time than has actually passed.
+    """
     now = now or datetime.now(timezone.utc)
     for key in ("completeDate", "endDate"):
         moment = parse_dt(sprint.get(key))
         if moment:
-            return moment
+            return min(moment, now)
     return now
 
 
